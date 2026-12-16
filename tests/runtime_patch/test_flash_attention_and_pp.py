@@ -548,6 +548,16 @@ def test_hcu_fa_native_pa_folds_scalar_descales_without_cache_copy(
 
 def test_hcu_fa_oversized_virtual_pages_use_stride_aware_fallback(monkeypatch):
     fa_utils, _ = _load_hcu_fa_utils_module(monkeypatch, kv_cache_layout="HND")
+    monkeypatch.setattr(
+        fa_utils,
+        "flash_attn_requires_contiguous_paged_attention_abi",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        fa_utils,
+        "flash_attn_rejects_oversized_virtual_paged_cache",
+        lambda: True,
+    )
     # Meta tensors exercise the real >2-GiB span without allocating GPU/CPU RAM.
     storage = torch.empty(65540, 2, 2, 64, 128, device="meta",
                           dtype=torch.float8_e4m3fn)
@@ -573,6 +583,127 @@ def test_hcu_fa_oversized_virtual_pages_use_stride_aware_fallback(monkeypatch):
     assert seen["k"] is key
     assert seen["v"] is value
     assert seen["block_table"] is kwargs["block_table"]
+
+
+def test_hcu_fa_oversized_virtual_pages_keep_legacy_strided_native_path(
+    monkeypatch,
+):
+    fa_utils, _ = _load_hcu_fa_utils_module(monkeypatch, kv_cache_layout="HND")
+    monkeypatch.setattr(
+        fa_utils,
+        "flash_attn_requires_contiguous_paged_attention_abi",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        fa_utils,
+        "flash_attn_rejects_oversized_virtual_paged_cache",
+        lambda: False,
+    )
+    # The same >2-GiB virtual span as above, but an older flash_attn build
+    # accepts the original interleaved stride-2 views without remapping.
+    storage = torch.empty(65540, 2, 2, 64, 128, device="meta",
+                          dtype=torch.float8_e4m3fn)
+    key, value = storage.unbind(1)
+    kwargs = dict(
+        q=torch.empty(1, 2, 128, device="meta"), k=key, v=value,
+        block_table=torch.zeros(1, 1, dtype=torch.int32),
+        cu_seqlens_q=torch.tensor([0, 1], dtype=torch.int32),
+        max_seqlen_q=1, layout="bhsd",
+    )
+    seen = {}
+
+    def vendor(**arguments):
+        seen.update(arguments)
+        return "native"
+
+    monkeypatch.setattr(
+        fa_utils,
+        "_run_stride_aware_paged_attention",
+        lambda arguments: (_ for _ in ()).throw(
+            AssertionError("legacy strided native path was replaced by fallback")
+        ),
+    )
+
+    assert fa_utils.run_paged_attention(vendor, kwargs) == "native"
+    assert seen["k"] is key
+    assert seen["v"] is value
+    assert seen["block_table"] is kwargs["block_table"]
+
+
+def test_hcu_fa_oversized_virtual_pages_keep_contiguous_native_path_without_limit(
+    monkeypatch,
+):
+    fa_utils, _ = _load_hcu_fa_utils_module(monkeypatch, kv_cache_layout="HND")
+    monkeypatch.setattr(
+        fa_utils,
+        "flash_attn_requires_contiguous_paged_attention_abi",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        fa_utils,
+        "flash_attn_rejects_oversized_virtual_paged_cache",
+        lambda: False,
+    )
+    storage = torch.empty(65540, 2, 2, 64, 128, device="meta",
+                          dtype=torch.float8_e4m3fn)
+    key, value = storage.unbind(1)
+    kwargs = dict(
+        q=torch.empty(1, 2, 128, device="meta"), k=key, v=value,
+        block_table=torch.tensor([[3]], dtype=torch.int32),
+        cu_seqlens_q=torch.tensor([0, 1], dtype=torch.int32),
+        max_seqlen_q=1, layout="bhsd",
+    )
+    seen = {}
+
+    def vendor(**arguments):
+        seen.update(arguments)
+        return "native"
+
+    monkeypatch.setattr(
+        fa_utils,
+        "_run_stride_aware_paged_attention",
+        lambda arguments: (_ for _ in ()).throw(
+            AssertionError("oversized virtual cache fell back despite no limit")
+        ),
+    )
+
+    assert fa_utils.run_paged_attention(vendor, kwargs) == "native"
+    assert seen["k"].is_contiguous()
+    assert seen["v"].is_contiguous()
+    assert seen["k"].numel() > torch.iinfo(torch.int32).max
+    assert seen["block_table"].tolist() == [[6]]
+
+
+@pytest.mark.parametrize("version,requires_contiguous,rejects_oversized", [
+    ("2.8.4+dtk2610.torch2110.2611140208.g38948d", False, False),
+    ("2.8.4+das.opt1.dtk2610", True, False),
+    ("2.8.4+dtk2610.torch2110.2611272153.gece162", True, True),
+    ("2.8.4", True, True),
+    ("not-a-version", True, True),
+])
+def test_flash_attn_paged_attention_capability_gate(
+    monkeypatch, version, requires_contiguous, rejects_oversized,
+):
+    from vllm_hcu.v1.attention import _flash_attn_compat
+
+    real_version = importlib.metadata.version
+    monkeypatch.setattr(
+        _flash_attn_compat.importlib_metadata,
+        "version",
+        lambda name: version if name == "flash_attn" else real_version(name),
+    )
+    _flash_attn_compat._flash_attn_paged_attention_capabilities.cache_clear()
+    try:
+        assert (
+            _flash_attn_compat.flash_attn_requires_contiguous_paged_attention_abi()
+            is requires_contiguous
+        )
+        assert (
+            _flash_attn_compat.flash_attn_rejects_oversized_virtual_paged_cache()
+            is rejects_oversized
+        )
+    finally:
+        _flash_attn_compat._flash_attn_paged_attention_capabilities.cache_clear()
 
 
 def test_hcu_fa_boundary_uses_bshd_compat_view_for_hnd_128_pages(monkeypatch):

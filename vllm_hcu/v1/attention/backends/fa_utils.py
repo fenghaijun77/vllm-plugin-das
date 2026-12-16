@@ -20,6 +20,8 @@ from torch import Tensor
 from vllm_hcu.platforms import envs as hcu_envs
 from vllm_hcu.v1.attention.kv_cache_layout import get_kv_cache_layout
 from vllm_hcu.v1.attention._flash_attn_compat import (
+    flash_attn_requires_contiguous_paged_attention_abi,
+    flash_attn_rejects_oversized_virtual_paged_cache,
     require_compatible_flash_attn as _require_compatible_flash_attn,
 )
 
@@ -621,13 +623,27 @@ def run_paged_attention(
     if key_ratio is None or max(
         key.numel() * key.element_size(), value.numel() * value.element_size(),
     ) > torch.iinfo(torch.int32).max:
-        # Virtual pages double the addressable span for fused K/V storage.
-        # Avoid the vendor's signed-32-bit indexing limit and never copy the
-        # full cache. LSE consumers need the bounded B16 varlen composition;
-        # Core's stride-aware 64-bit kernel only returns attention output.
         if kwargs.get("return_softmax_lse", False):
             return _run_gathered_paged_attention_with_lse(vendor, kwargs)
-        return _run_stride_aware_paged_attention(kwargs)
+        if not flash_attn_requires_contiguous_paged_attention_abi():
+            # Legacy flash_attn builds accept the original interleaved
+            # stride-2 pages directly. Avoid the doubled virtual-page span
+            # (which crosses the int32 limit just above 2 GiB) and keep the
+            # native paged-attention kernel instead of the slower fallback.
+            return vendor(**kwargs)
+        if (
+            key_ratio is None
+            or flash_attn_rejects_oversized_virtual_paged_cache()
+        ):
+            # Virtual pages double the addressable span for fused K/V storage.
+            # Avoid the vendor's signed-32-bit indexing limit and never copy
+            # the full cache. LSE consumers need the bounded B16 varlen
+            # composition; Core's stride-aware 64-bit kernel only returns
+            # attention output.
+            return _run_stride_aware_paged_attention(kwargs)
+        # Current flash-attention-das builds accept the contiguous virtual
+        # page view but no longer enforce the oversized-cache limit: keep the
+        # zero-copy native PA path instead of falling back to Triton.
     arguments.update(k=key, v=value)
 
     block_table = arguments["block_table"]
