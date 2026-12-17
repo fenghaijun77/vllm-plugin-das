@@ -42,6 +42,8 @@ keys = [
     "direct",
     "memcpy",
     "glu_quant",
+    "pa",
+    "combine",
 ]
 patterns = [
     "fixed_shift_guard",
@@ -60,6 +62,8 @@ patterns = [
     "direct_copy",
     "Memcpy",
     "_glu_int8",
+    "paged_attention_kernel",
+    "paged_attention_combine",
 ]
 
 
@@ -230,10 +234,16 @@ for i, s in enumerate(steps):
                 k = "mid_quant"
             totals[k] += e["dur"] / 1000
             count[k] += 1
-    rows.append([i, c, m, b, count["retry"], *[round(totals[k], 4) for k in keys]])
+    rows.append(
+        [i, c, m, b, count["retry"], *[round(totals[k], 4) for k in keys], count["pa"]]
+    )
 for name, header, data in [
     ("phase_ops", ["phase", "op", "ms"], [[*k, v] for k, v in phase.most_common()]),
-    ("context", ["step", "requests", "context", "decode", "retry_calls"] + keys, rows),
+    (
+        "context",
+        ["step", "requests", "context", "decode", "retry_calls"] + keys + ["pa_calls"],
+        rows,
+    ),
     (
         "chunks",
         [

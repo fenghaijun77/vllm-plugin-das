@@ -30,7 +30,9 @@ def trace(root):
     def sum_decode(field):
         return sum(float(row[field]) for row in decode)
 
-    assert abs(sum_decode("PA") - summary["paged_attention_kernel"]["total_ms"]) < 0.1
+    # A mixed step can dispatch PA for its decode prefix.
+    pa_total = sum_decode("PA") + text["PA"]
+    assert abs(pa_total - summary["paged_attention_kernel"]["total_ms"]) < 0.1
     n = sum(int(r["context"]) for r in rows)
     fa = list(csv.DictReader((d / "fa.csv").open()))
     assert len(fa) == 10 * len(rows)
@@ -69,6 +71,8 @@ def trace(root):
         "text_int8_gemm_ms": text["gemm"],
         "decode_steps": int(sum_decode("steps")),
         "decode_ms": sum_decode("total_device_ms"),
+        "mixed_pa_ms": text["PA"],
+        "mixed_combine_ms": text["combine"],
         "pa_ms": sum_decode("PA"),
         "combine_ms": sum_decode("combine"),
         "shared_ms": sum_decode("aux_ms"),
