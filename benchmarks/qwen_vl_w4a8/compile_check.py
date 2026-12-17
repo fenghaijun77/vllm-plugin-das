@@ -2,9 +2,7 @@ import triton
 from triton.backends.compiler import GPUTarget
 from triton.compiler import ASTSource
 
-import residual
-import text_ops
-import vision
+from vllm_hcu.patch.qwen_vl_w4a8 import residual, text_ops, vision
 
 for fn, sig, const, warps in [
     (vision._bias_gelu_quant, ["*bf16"] * 3 + ["*i8", "*fp32"], {}, 2),

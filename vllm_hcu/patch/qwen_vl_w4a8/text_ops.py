@@ -1,4 +1,6 @@
-"""Conv launch-only candidate and exact large-chunk SiLU + INT8 experiment."""
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+"""Tune GDN convolution launches and fuse large-chunk SiLU and INT8 quantization."""
 
 from functools import lru_cache
 
@@ -119,8 +121,11 @@ def install(options):
     if "conv" in options:
         from vllm.model_executor.layers.mamba.ops import causal_conv1d as cc
 
-        cfg = tuple(map(int, os.environ.get("CONV_CFG", "512,1").split(",")))
-        assert cfg in ((256, 1), (512, 2), (512, 1), (256, 2), (1024, 4))
+        cfg = tuple(
+            map(int, os.environ.get("VLLM_HCU_QWEN_VL_CONV_CFG", "512,1").split(","))
+        )
+        if cfg not in ((256, 1), (512, 2), (512, 1), (256, 2), (1024, 4)):
+            raise ValueError("Unsupported VLLM_HCU_QWEN_VL_CONV_CFG")
         cc._causal_conv1d_fwd_kernel = Conv(
             cc._causal_conv1d_fwd_kernel, cfg, "check" in options
         )

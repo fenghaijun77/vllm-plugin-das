@@ -4,9 +4,9 @@ set -euo pipefail
 : "${HIP_VISIBLE_DEVICES:?select a free device}"
 : "${MODEL:?set the path to the Qwen3.6 35B A3B channel INT4 W4A8 model}"
 : "${PORT:?select a free port}"
-here=$(cd "$(dirname "$0")" && pwd)
+export VLLM_HCU_QWEN_VL_W4A8="${VLLM_HCU_QWEN_VL_W4A8-${VIVO_OPT:-}}"
 export VLLM_KV_CACHE_LAYOUT=HND GPU_MAX_HW_QUEUES=4 ACCUMULATE_DISPATCH_PROFILE_LEVEL=0
-exec python "$here/serve.py" serve "$MODEL" \
+exec python "$(command -v vllm)" serve "$MODEL" \
   --host 127.0.0.1 --port "$PORT" --tensor-parallel-size 1 \
   --attention-backend FLASH_ATTN --moe-backend aiter --kv-cache-dtype fp8_e5m2 \
   --enable-prefix-caching --mamba-cache-mode align \

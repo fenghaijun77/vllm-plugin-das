@@ -1,21 +1,20 @@
 # Qwen VL W4A8 benchmark on gfx936
 
-This opt-in harness targets Qwen3.6-35B-A3B channel INT4 W4A8 on a single
-BW100 with the vLLM v1 GPU model runner and SHM image inputs. It only installs
-process-local overrides in the dedicated launcher and its spawned workers.
-The standard plugin entry points and installed packages are unchanged.
+Install the [HCU plugin](../../docs/qwen_vl_w4a8.md) from this revision first.
+The server uses the standard vLLM CLI. Runtime code is packaged in
+[vllm_hcu.patch.qwen_vl_w4a8](../../vllm_hcu/patch/qwen_vl_w4a8).
 
 ## Reproduce
 
 Run from this directory in the HCU environment. The reference run used
-vLLM 0.28.1+das.29071fe.dtk2610 and the installed vllm-hcu build d673981.
+vLLM 0.28.1+das.29071fe.dtk2610 with the HCU plugin.
 Select one idle card, a free local port and the checkpoint directory.
 Use a trusted checkpoint if passing --trust-remote-code.
 
 ```bash
 export HIP_VISIBLE_DEVICES=6 PORT=16243 MODEL=/path/to/checkpoint
-export VIVO_OPT=shm,stage,mask,gelu,rope,residual,conv,glu,parallel
-VIVO_OPT="$VIVO_OPT,check" bash run_server.sh --trust-remote-code >server.log 2>&1
+export VLLM_HCU_QWEN_VL_W4A8=shm,stage,mask,gelu,rope,residual,conv,glu,parallel
+VLLM_HCU_QWEN_VL_W4A8="$VLLM_HCU_QWEN_VL_W4A8,check" bash run_server.sh --trust-remote-code >server.log 2>&1
 ```
 
 Send the validation workload from a separate client. Stop the service and run
@@ -29,30 +28,12 @@ matching with prefix caching and Mamba align enabled. To reproduce the original
 fine-grained baseline, use a fresh process with
 
 ```bash
-VIVO_OPT='' bash run_server.sh --trust-remote-code \
+VLLM_HCU_QWEN_VL_W4A8='' bash run_server.sh --trust-remote-code \
     --prefix-match-unit 64 --enable-mamba-fine-grained-prefix-cache
 ```
 
 For a single-variable comparison keep both prefix flags identical across arms.
 Use the same device, input order and concurrency for alternating repeats.
-
-| Option | Effect and scope |
-|---|---|
-| shm | Clone before releasing the SHM slot, without per-item pinning. |
-| parallel | Four decoder threads for independent TP1 image slots. Requires shm. |
-| stage | Batch contiguous BF16 pixel rows into event-fenced pinned slots. Up to two 768 MiB slots per thread and device, with fallback when busy. |
-| mask | Reuse a zero mask on pure decode. |
-| gelu | Fuse vision FC1 bias, BF16 GELU lookup and INT8 quantization. |
-| rope | Fuse vision QKV bias, rotary embedding and layout conversion. |
-| residual | Fuse bias and residual adds with separate BF16 rounding. Requires gelu and rope. |
-| conv | Keep GDN sequence metadata and state handling, tune channel tiling. |
-| glu | Fuse large channelwise top-8 W4A8 SiLU GLU and per-token INT8 quantization. |
-
-The GLU adapter relies on private AITER internals. It checks the full SHA-256
-in text_ops.py before rewriting two call sites of fused_experts_impl_marlin
-in process memory. An incompatible version fails startup. Omit glu when testing
-on other builds. Revalidate all private interfaces before porting this harness
-to a new stack. Run without Python optimization flags so assertions are active.
 
 ## Tests and traces
 

@@ -2,8 +2,9 @@
 
 import unittest
 
-from serve import parse_options
 from verify_log import REQUIRED, verify
+
+from vllm_hcu.patch.qwen_vl_w4a8 import parse_options
 
 
 class LauncherTest(unittest.TestCase):

@@ -19,7 +19,7 @@ from vllm.multimodal.inputs import (
     MultiModalKwargsItem,
 )
 
-from parallel_mm import Readers
+from vllm_hcu.patch.qwen_vl_w4a8.parallel_mm import Readers
 
 torch.set_num_threads(1)
 name = "vivo_bench_" + uuid.uuid4().hex

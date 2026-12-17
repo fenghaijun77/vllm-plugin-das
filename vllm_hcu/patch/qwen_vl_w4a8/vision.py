@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 """TP1 Qwen vision kernels. Each cast reproduces a BF16 materialization."""
 
 from functools import lru_cache
@@ -117,6 +119,7 @@ def install(options):
         Qwen2_5_VisionAttention,
         Qwen3_VisionMLP,
     )
+
     from vllm_hcu.platforms import envs
 
     check = "check" in options
@@ -155,7 +158,7 @@ def install(options):
         print("[vision]", op, m, flush=True)
         return check
 
-    from residual import add
+    from .residual import add
 
     def finish(raw, layer, skip):
         if skip is None:

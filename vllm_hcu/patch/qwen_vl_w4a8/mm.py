@@ -1,5 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 """SHM ownership stays with PyTorch. Stage only homogeneous pixel batches."""
 
+import json
 from threading import local
 from time import perf_counter
 
@@ -141,6 +144,19 @@ def install(options):
             num_computed_tokens,
             draft_lookahead=0,
         ):
+            if "lengths" in options:
+                # CPU scheduler metadata only. Never synchronize the device or log IDs.
+                print(
+                    "[qwen_lengths]",
+                    json.dumps(
+                        {
+                            "q": num_scheduled_tokens.tolist(),
+                            "cached": num_computed_tokens.tolist(),
+                            "lookahead": int(draft_lookahead),
+                        }
+                    ),
+                    flush=True,
+                )
             if (
                 not self.is_realtime
                 and not draft_lookahead

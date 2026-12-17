@@ -8,8 +8,7 @@ import torch
 from flash_attn.ops.triton.rotary import apply_rotary
 from lightop.quant import per_token_quant_int8
 
-import text_ops
-import vision
+from vllm_hcu.patch.qwen_vl_w4a8 import text_ops, vision
 
 bf = torch.bfloat16
 torch.manual_seed(234)
@@ -160,7 +159,7 @@ def moe(m):
 
 
 def stage():
-    import mm
+    from vllm_hcu.patch.qwen_vl_w4a8 import mm
 
     p = mm.Staging()
     device = torch.device("cuda:0")

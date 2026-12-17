@@ -14,6 +14,7 @@ second plugin callback cannot retry a partially registered custom op.
 from __future__ import annotations
 
 import importlib
+import os
 import threading
 
 from vllm_hcu.lightop_env import configure_lightop_environment
@@ -129,6 +130,13 @@ def hcu_platform_register_ops() -> None:
         _OPS_REGISTRY_TARGETS,
         lambda: importlib.import_module("vllm_hcu.ops"),
     )
+
+    # Install after operator registration, including in spawned EngineCore
+    # processes. Keep platform discovery and unrelated models dependency-light.
+    if options := os.getenv("VLLM_HCU_QWEN_VL_W4A8"):
+        from vllm_hcu.patch.qwen_vl_w4a8 import register
+
+        register(options)
 
 
 __all__ = [
