@@ -16,6 +16,7 @@ OPTIONS = {
     "rope",
     "residual",
     "check",
+    "quant1152",
 }
 
 
@@ -27,6 +28,7 @@ def parse_options(value: str) -> set[str]:
         "parallel": {"shm"},
         "lengths": {"mask"},
         "residual": {"gelu", "rope"},
+        "quant1152": {"gelu", "rope"},
     }.items():
         if flag in enabled and not required <= enabled:
             raise ValueError(f"{flag} requires {sorted(required)}")

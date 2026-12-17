@@ -29,6 +29,7 @@ device tests and the trace procedure.
 | mask | Reuse a zero mask on pure decode. |
 | gelu | Fuse vision FC1 bias, BF16 GELU lookup and INT8 quantization. |
 | rope | Fuse vision QKV bias, rotary embedding and layout conversion. |
+| quant1152 | Quantize contiguous BF16 vision inputs to INT8 with a 1024 + 128 split. Applies to QKV and FC1, plus output projection when residual is enabled. Requires gelu and rope. |
 | residual | Fuse bias and residual adds with separate BF16 rounding. Requires gelu and rope. |
 | conv | Keep GDN sequence metadata and state handling, tune channel tiling. |
 | glu | Fuse large channelwise top-8 W4A8 SiLU GLU and per-token INT8 quantization. |

@@ -5,6 +5,7 @@ from triton.compiler import ASTSource
 from vllm_hcu.patch.qwen_vl_w4a8 import residual, text_ops, vision
 
 for fn, sig, const, warps in [
+    (vision._quant1152, ["*bf16", "*i8", "*fp32"], {}, 1),
     (vision._bias_gelu_quant, ["*bf16"] * 3 + ["*i8", "*fp32"], {}, 2),
     (vision._bias_rope, ["*bf16"] * 5 + ["i32", "constexpr"], {"HEADS": 8}, 4),
 ]:

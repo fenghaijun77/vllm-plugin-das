@@ -51,7 +51,17 @@ def test_partial_failure_is_latched(plugin, monkeypatch):
         plugin()
 
 
-@pytest.mark.parametrize("value", ["parallel", "lengths", "residual,rope", "other"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "parallel",
+        "lengths",
+        "residual,rope",
+        "quant1152,gelu",
+        "quant1152,rope",
+        "other",
+    ],
+)
 def test_invalid_options(plugin, monkeypatch, value):
     monkeypatch.setenv("VLLM_HCU_QWEN_VL_W4A8", value)
     with pytest.raises(ValueError):

@@ -62,6 +62,29 @@ def gelu_quant(x, bias, warps=4):
 
 
 @triton.jit
+def _quant1152(X, Q, S):
+    row = tl.program_id(0)
+    i = row * 1152 + tl.arange(0, 1024)
+    j = row * 1152 + 1024 + tl.arange(0, 128)
+    a = tl.load(X + i).to(tl.float32)
+    b = tl.load(X + j).to(tl.float32)
+    m = tl.maximum(tl.maximum(tl.max(tl.abs(a), 0), tl.max(tl.abs(b), 0)), 1e-10)
+    factor = 127.0 / m
+    tl.store(Q + i, libdevice.nearbyint(a * factor).to(tl.int8))
+    tl.store(Q + j, libdevice.nearbyint(b * factor).to(tl.int8))
+    tl.store(S + row, m / 127.0)
+
+
+def quant1152(x):
+    """Quantize contiguous BF16 rows with no masked lanes in either tile."""
+    assert x.is_contiguous() and x.shape[-1] == 1152 and x.dtype == torch.bfloat16
+    q = torch.empty_like(x, dtype=torch.int8)
+    s = torch.empty((*x.shape[:-1], 1), device=x.device, dtype=torch.float32)
+    _quant1152[(x.numel() // 1152,)](x, q, s, num_warps=1, num_stages=1)
+    return q, s
+
+
+@triton.jit
 def _bias_rope(X, Bias, C, S, Y, M, HEADS: tl.constexpr):
     row = tl.program_id(0)
     h = tl.program_id(1) * HEADS + tl.arange(0, HEADS)
@@ -160,6 +183,16 @@ def install(options):
 
     from .residual import add
 
+    def project(layer, x):
+        if "quant1152" not in options or not x.is_contiguous():
+            return layer.quant_method.apply(layer, x, bias=None)
+        qs = quant1152(x)
+        if first("quant1152", x.size(0)):
+            ref = per_token_quant_int8(x)
+            assert all(torch.equal(a, b) for a, b in zip(qs, ref, strict=True))
+            print("[verified] quant1152", x.size(0), flush=True)
+        return layer.quant_method.apply(layer, x, bias=None, x_and_scale_quanted=qs)
+
     def finish(raw, layer, skip):
         if skip is None:
             return raw
@@ -182,7 +215,7 @@ def install(options):
             ):
                 y = mlp_orig(self, x)
                 return y if skip is None else skip + y
-            raw = a.quant_method.apply(a, x, bias=None)
+            raw = project(a, x)
             qs = gelu_quant(raw, a.bias, warps=2)
             out = b.quant_method.apply(
                 b, raw, bias=b.bias if skip is None else None, x_and_scale_quanted=qs
@@ -229,7 +262,7 @@ def install(options):
             ):
                 orig = attn_orig(*args)
                 return orig if skip is None else skip + orig
-            raw = a.quant_method.apply(a, x, bias=None)
+            raw = project(a, x)
             q, k, v = rope(raw, a.bias, cos, sin, heads=8)
             y = self.attn(
                 query=q,
@@ -246,7 +279,7 @@ def install(options):
                 and type(proj) is RowParallelLinear
                 and valid(x, proj, 1152)
             ):
-                out = finish(proj.quant_method.apply(proj, act, bias=None), proj, skip)
+                out = finish(project(proj, act), proj, skip)
             else:
                 out, _ = proj(act)
                 if skip is not None:

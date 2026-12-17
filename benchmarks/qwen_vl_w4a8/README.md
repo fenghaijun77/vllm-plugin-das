@@ -17,6 +17,10 @@ export VLLM_HCU_QWEN_VL_W4A8=shm,stage,mask,gelu,rope,residual,conv,glu,parallel
 VLLM_HCU_QWEN_VL_W4A8="$VLLM_HCU_QWEN_VL_W4A8,check" bash run_server.sh --trust-remote-code >server.log 2>&1
 ```
 
+To include the optional 1152-wide vision quantizer, append `quant1152` to
+the options before starting the server. In check mode, verify that the log
+includes `[verified] quant1152` for the workload.
+
 Send the validation workload from a separate client. Stop the service and run
 `python verify_log.py server.log` to check coverage. Review HTTP responses,
 request counts and task outputs separately. The checks sample the first
@@ -41,7 +45,7 @@ Use the same device, input order and concurrency for alternating repeats.
 python test_launcher.py
 python compile_check.py
 python bench_mm.py
-python bench.py vision conv moe stage
+python bench.py vision quant1152 conv moe stage
 ```
 
 The CPU SHM test needs at least 300 MiB of free shared memory plus overhead.

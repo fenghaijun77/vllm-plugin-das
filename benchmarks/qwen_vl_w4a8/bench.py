@@ -52,6 +52,21 @@ def compare(op, m, cases, check=True):
         f.write(json.dumps({"op": op, "m": m, "ms": med, "samples": times}) + "\n")
 
 
+def visual_quant(m):
+    x = rand(m, 1, 1152)
+    x[0].zero_()
+    x[1] *= 1e-12
+    x[2, 0, -1] = 128
+    compare(
+        "quant1152",
+        m,
+        {
+            "orig": lambda: per_token_quant_int8(x),
+            "split": lambda: vision.quant1152(x),
+        },
+    )
+
+
 def visual(m):
 
     x = rand(m, 4304)
@@ -186,6 +201,9 @@ def stage():
 
 
 with torch.inference_mode():
+    if "quant1152" in sys.argv:
+        for m in [1672, 42624, 98648, 145152, 248640]:
+            visual_quant(m)
     if "vision" in sys.argv:
         for m in [8064, 24192, 55104, 76992, 94080, 166656, 188448]:
             visual(m)
