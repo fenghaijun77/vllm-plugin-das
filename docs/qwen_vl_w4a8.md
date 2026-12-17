@@ -38,3 +38,20 @@ in text_ops.py before rewriting two call sites of fused_experts_impl_marlin
 in process memory. An incompatible version fails startup. Omit glu when testing
 on other builds. Revalidate all private interfaces before porting the plugin
 to a new stack. Run without Python optimization flags so assertions are active.
+
+## Optional attention paths
+
+Set these independently before starting a fresh service.
+
+* `VLLM_HCU_SPLIT_PD=1` enables the varlen backend's mixed batch split.
+  The single-token decode prefix uses paged attention. The prefill suffix
+  retains its own query offsets and maximum length. Full graph replay is
+  restricted to uniform batches. The existing dense QSA switch retains
+  its original behavior. This option leaves model-layer selection unchanged.
+* `FLASH_ATTN_GFX936_SPLIT_DECODE=1` needs a flash-attention-das build
+  with the gfx936 split decode policy. On supported E5M2 decode batches it
+  raises the partition budget to 16 and uses a separate reduction.
+
+Both switches are off by default. Different reductions and the PA conversion
+of decode rows can change BF16 results. Recheck task-level decisions on the
+target workload before deployment.

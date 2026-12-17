@@ -2350,6 +2350,17 @@ def _run_split_pd(monkeypatch: pytest.MonkeyPatch, num_actual_tokens, num_decode
     return calls, query, cu, seqused, table
 
 
+@pytest.mark.parametrize(
+    ("split", "disable_qsa", "expected"),
+    [("0", "0", False), ("1", "0", True), ("0", "1", True)],
+)
+def test_split_pd_independent_of_qsa(monkeypatch, split, disable_qsa, expected):
+    monkeypatch.setenv("VLLM_HCU_SPLIT_PD", split)
+    monkeypatch.setenv("VLLM_HCU_DISABLE_QSA", disable_qsa)
+    flash_attn = _load_hcu_flash_attention_module(monkeypatch)
+    assert flash_attn._SPLIT_PD is expected
+
+
 def test_split_pd_mixed_batch_runs_decode_then_prefill_with_own_query_len(
     monkeypatch: pytest.MonkeyPatch,
 ):

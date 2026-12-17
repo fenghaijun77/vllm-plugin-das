@@ -136,12 +136,14 @@ if TYPE_CHECKING:
 # accurate). VLLM_HCU_SWA_DECODE=0 restores the cutlass path. The effective
 # switch is resolved above so the provider is imported only when enabled.
 
-# The dense-QSA replacement and the mixed-batch split ship as one switch:
-# VLLM_HCU_DISABLE_QSA=1 makes full-attention layers dense (see
-# patch_qwen4_exp_disable_qsa) and splits mixed decode/prefill batches into
-# two varlen calls, each with its own max_query_len (decode rows lead the
-# reordered batch).  Varlen mode only; other modes keep their native dispatch.
-_SPLIT_PD = os.environ.get("VLLM_HCU_DISABLE_QSA", "0") == "1"
+# Split mixed varlen batches without changing a model's attention policy.
+# Preserve the implicit split for the existing dense QSA replacement.
+# The decode prefix uses PA, avoiding a full KV gather for each single-token
+# query when a long prefill inflates the batch maximum query length.
+_SPLIT_PD = (
+    os.environ.get("VLLM_HCU_SPLIT_PD", "0") == "1"
+    or os.environ.get("VLLM_HCU_DISABLE_QSA", "0") == "1"
+)
 
 
 def _get_flash_attn_mode() -> str:
@@ -430,7 +432,7 @@ class FlashAttentionMetadata:
 
     sliding_window: tuple[int, int] | None = None
 
-    # Decode/prefill batch split (populated only when VLLM_HCU_DISABLE_QSA=1).
+    # Decode/prefill batch split (populated only when _SPLIT_PD is enabled).
     num_decodes: int = 0
     num_decode_tokens: int = 0
     decode_query_len: int = 0
@@ -1174,8 +1176,8 @@ class FlashAttentionImpl(AttentionImpl):
                     # dispatch: routing them through the varlen interface
                     # would bypass their FP8 d192 paged paths entirely.
                     logger.warning_once(
-                        "[HCU FLASH_ATTN PATH] the decode/prefill split from "
-                        "VLLM_HCU_DISABLE_QSA=1 is only supported in varlen "
+                        "[HCU FLASH_ATTN PATH] the decode/prefill split "
+                        "is only supported in varlen "
                         "mode; %s mode keeps its native kernel dispatch",
                         _get_flash_attn_mode(),
                     )
